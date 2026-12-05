@@ -116,6 +116,8 @@ __declspec(noinline) const void* __fastcall TriggerAttributeHook(void* instance,
     const auto caller=reinterpret_cast<std::uintptr_t>(__builtin_return_address(0));
 #endif
     const auto value=originalAttributeLookup(instance,key,index);
+    if (key==0xD9CCA9A3 && index==0)
+        return engine_smoke::Attribute(instance,key,index,value);
     if (caller!=gBase+0x21AEC9 || key!=0x5EF34802 || index!=0) return value;
     auto database=*reinterpret_cast<void**>(gBase+0x69828C);
     const auto raceKey=static_cast<const unsigned*>(originalAttributeLookup(instance,0x277566F3,0));
@@ -454,20 +456,22 @@ int __fastcall InitHook(void* list,void*,int selection,int probe) {
     }
     return count;
 }
-void ReplaceWord(std::uintptr_t rva,unsigned expected,unsigned value,const char* failure) {
+bool ReplaceWord(std::uintptr_t rva,unsigned expected,unsigned value) {
     auto target=reinterpret_cast<unsigned*>(gBase+rva);
-    Require(*target==expected,failure);
+    if (*target==value) return true;
+    if (*target!=expected) return false;
     DWORD previous{};
-    Require(VirtualProtect(target,sizeof(*target),PAGE_READWRITE,&previous)!=FALSE,failure);
-    *target=value;
+    if (!VirtualProtect(target,sizeof(*target),PAGE_EXECUTE_READWRITE,&previous)) return false;
+    const auto found=InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(target),
+        static_cast<LONG>(value),static_cast<LONG>(expected));
     DWORD ignored{};
     VirtualProtect(target,sizeof(*target),previous,&ignored);
+    return static_cast<unsigned>(found)==expected || static_cast<unsigned>(found)==value;
 }
 
 void EnableDragMenu() {
-    ReplaceWord(0x6590E4,0,DragLabel,"The Drag label slot differs from the verified build.");
+    ReplaceWord(0x6590E4,0,DragLabel);
 
-    ReplaceWord(0x45E6B8,static_cast<unsigned>(gBase+0x45E691),static_cast<unsigned>(gBase+0x45E639),
-        "The Drag Quick Race options slot differs from the verified build.");
+    ReplaceWord(0x45E6B8,static_cast<unsigned>(gBase+0x45E691),static_cast<unsigned>(gBase+0x45E639));
 }
 }

@@ -34,6 +34,9 @@ void (__thiscall* originalSetRoaming)(void*){};
 unsigned shiftSerial{};
 ULONGLONG shiftUntil{};
 const wchar_t* shiftLabel{};
+drag::RaceFailure engineFailure;
+LONG failureLaunch{-1},failureGeneration{-1};
+bool failureCameraApplied{};
 int lastCountdown{-1};
 HudSide leftSide{},rightSide{};
 ULONGLONG nextAspectCheck{};
@@ -76,7 +79,7 @@ void Prepare() {
     auto directory=ModulePath(gModule).parent_path()/L"DragHUD";
     try {
         ReadAsset(directory/L"HUD_Drag.fng",
-            "c7be71ddeb287697b6a05a941531219290e8c70e961cedfd4c8cff1498f3d753",
+            "b0d5354b89dd1c7a6779a43ec17f74a2003fe35686fbc3ae8ec74f85dd8c38f5",
             65536,layoutBytes);
         ReadAsset(directory/L"HUDTEXDRAG.BIN",
             "2926e56da455d53e04c46cca5fb28ad9f9f83758bcafe85140aa8c284c853a1b",
@@ -151,6 +154,9 @@ struct Objects {
     void* shiftGroup{};
     void* shiftMessage{};
     void* shiftShadow{};
+    void* failureGroup{};
+    void* failureText{};
+    void* failureShadow{};
     void* countdown{};
     void* countdownText{};
     void* countdownShadow{};
@@ -219,6 +225,9 @@ bool Bind() {
     objects.shiftGroup=Find(Hash("SHIFT_GROUP"),5);
     objects.shiftMessage=Find(Hash("ShiftMessage"),2);
     objects.shiftShadow=Find(Hash("ShiftMessage_Shadow"),2);
+    objects.failureGroup=Find(Hash("ENGINE_FAILURE_GROUP"),5);
+    objects.failureText=Find(Hash("ENGINE_FAILURE_TEXT"),2);
+    objects.failureShadow=Find(Hash("ENGINE_FAILURE_SHADOW"),2);
     objects.countdown=Find(0xA7B3AA16,5);
     objects.countdownText=Find(0xB969E9EF,2);
     objects.countdownShadow=Find(0x2DA220AA,2);
@@ -233,6 +242,7 @@ bool Bind() {
     const auto visible=Native<void(__cdecl*)(void*,bool)>(0x570460);
     visible(objects.shiftLight,false);
     visible(objects.heatPulse,false);
+    visible(objects.failureGroup,false);
     visible(Find(Hash("3rdPersonSpeed"),5),false);
     visible(Find(Hash("RPM_fill"),1),false);
     visible(Find(0xC18C12FD,2),false);
@@ -240,7 +250,8 @@ bool Bind() {
     visible(Find(0xA48393EA,2),false);
     return objects.needle && objects.tachLines && objects.gear && objects.speed && objects.time &&
         objects.place && objects.fieldSize && objects.shiftLight && objects.shiftGroup &&
-        objects.shiftMessage && objects.shiftShadow && objects.countdown && objects.countdownText &&
+        objects.shiftMessage && objects.shiftShadow && objects.failureGroup && objects.failureText &&
+        objects.failureShadow && objects.countdown && objects.countdownText &&
         objects.countdownShadow && objects.nitrous && objects.engineHeat && objects.speedbreaker;
 }
 
@@ -412,7 +423,27 @@ void Drive(void* hud,void* player,const Snapshot& snapshot,bool totaled,std::uin
         }
     }
 
-    if (snapshot.shiftSerial!=shiftSerial) {
+    const bool failure=totaled || snapshot.blown;
+    const bool showFailure=engineFailure.Active();
+    visible(objects.failureGroup,showFailure);
+    visible(objects.failureText,showFailure);
+    visible(objects.failureShadow,showFailure);
+    if (showFailure) {
+        const auto animation=engineFailure.Visual();
+        const auto alpha=static_cast<unsigned>(animation.opacity*255.0f+0.5f);
+        using Scale=void(__cdecl*)(void*,float);
+        Native<Scale>(0x5708F0)(objects.failureGroup,animation.scale);
+        Native<Scale>(0x5709C0)(objects.failureGroup,animation.scale);
+        using SetPosition=void(__thiscall*)(void*,const Position&,bool);
+        const Position position{0.0f,-98.0f+animation.offsetY,100.0f};
+        Native<SetPosition>(0x5F33A0)(objects.failureGroup,position,false);
+        setString(objects.failureText,L"Blown engine!");
+        setString(objects.failureShadow,L"Blown engine!");
+        Native<Color>(0x570C90)(objects.failureGroup,(alpha<<24)|0x00FFFFFF);
+        Native<Color>(0x570C90)(objects.failureText,0xFFFFFFFF);
+        Native<Color>(0x570C90)(objects.failureShadow,0xDC000000);
+    }
+    if (snapshot.shiftSerial!=shiftSerial && !failure) {
         shiftSerial=snapshot.shiftSerial;
         unsigned animation{};
         switch (snapshot.grade) {
@@ -425,7 +456,7 @@ void Drive(void* hud,void* player,const Snapshot& snapshot,bool totaled,std::uin
         shiftUntil=GetTickCount64()+1900;
         if (animation) script(objects.shiftGroup,animation,true);
     }
-    const wchar_t* message=totaled ? L"TOTALLED!" : snapshot.blown ? L"ENGINE BLOWN!" :
+    const wchar_t* message=showFailure || snapshot.blown ? nullptr : totaled ? L"TOTALLED!" :
         GetTickCount64()<shiftUntil ? shiftLabel : nullptr;
     visible(objects.shiftGroup,message!=nullptr);
     visible(objects.shiftMessage,message!=nullptr);
@@ -433,7 +464,7 @@ void Drive(void* hud,void* player,const Snapshot& snapshot,bool totaled,std::uin
     if (message) {
         setString(objects.shiftMessage,message);
         setString(objects.shiftShadow,message);
-        if (totaled || snapshot.blown)
+        if (totaled)
             Native<Color>(0x570C90)(objects.shiftGroup,0xFFFF5740);
     }
     const auto timing=drag::Mechanics::Grade(snapshot.rpm,snapshot.redline);
@@ -450,6 +481,46 @@ bool RaceFinished() {
     return finishedLaunch==Load(loading::launchSerial) && finishedGeneration==Load(gLatchCount);
 }
 
+void* LocalPlayerSimable() {
+    {
+        GateLock guard;
+        if (gBinding.simable) return gBinding.simable;
+    }
+    auto player=Native<void*(__stdcall*)(int)>(0x4B62B0)(0);
+    if (!player) return nullptr;
+    auto table=Field<void**>(player,0);
+    return reinterpret_cast<void*(__thiscall*)(void*)>(table[1])(player);
+}
+
+bool HoldEngineFailure() {
+    const auto launch=Load(loading::launchSerial);
+    const auto generation=Load(gLatchCount);
+    if (failureLaunch!=launch || failureGeneration!=generation) {
+        engineFailure={};
+        failureCameraApplied=false;
+        failureLaunch=launch;
+        failureGeneration=generation;
+    }
+    if (!ready || RaceFinished() || confirmedLaunch!=launch) return false;
+    const auto status=*reinterpret_cast<std::uint8_t**>(gBase+RaceStatusRva);
+    if (!status || !loading::IsAuthoredDrag(Field<void*>(status,RaceParametersOffset)))
+        return false;
+    bool blown=ReadSnapshot().blown;
+    if (!blown) {
+        GateLock guard;
+        blown=gPlayerEngine && gIsBlown &&
+            gIsBlown(static_cast<std::uint8_t*>(gPlayerEngine)+0x70);
+    }
+    if (!blown) {
+        auto simable=LocalPlayerSimable();
+        using RacerInfo=void*(__thiscall*)(void*,void*);
+        auto racer=simable ? Native<RacerInfo>(0x629670)(status,simable) : nullptr;
+        blown=racer && Field<std::uint8_t>(racer,0x43)!=0;
+    }
+    if (blown) engineFailure.Start();
+    return engineFailure.Active();
+}
+
 void ReleaseFinishedHud() {
     const auto launch=Load(loading::launchSerial);
     if (!pushed && confirmedLaunch!=launch) return;
@@ -462,16 +533,20 @@ void ReleaseFinishedHud() {
 }
 
 void __cdecl PostRaceHook() {
+    if (HoldEngineFailure() || engineFailure.Completed()) return;
     ReleaseFinishedHud();
     originalPostRace();
 }
 
 void __cdecl RaceOverCameraHook() {
+    if (HoldEngineFailure()) return;
+    if (engineFailure.Completed() && failureCameraApplied) return;
     ReleaseFinishedHud();
     originalRaceOverCamera();
 }
 
 void __fastcall SetRoamingHook(void* status,void*) {
+    engineFailure={};
     const bool leavingCareerDrag=status && Field<int>(status,loading::RaceContextOffset)==loading::CareerContext &&
         loading::IsAuthoredDrag(Field<void*>(status,RaceParametersOffset));
     ReleaseFinishedHud();
@@ -481,7 +556,7 @@ void __fastcall SetRoamingHook(void* status,void*) {
 }
 
 bool IsVisible() {
-    return ready && stockVisible && !RaceFinished() && !Load(loading::dragIntroPending) &&
+    return ready && (stockVisible || engineFailure.Active()) && !RaceFinished() && !Load(loading::dragIntroPending) &&
         *reinterpret_cast<int*>(gBase+0x699BBC)==6 &&
         !Native<bool(__cdecl*)()>(0x4A62E0)();
 }
@@ -528,7 +603,26 @@ void __fastcall UpdateHook(void* hud,void*,void* player,float step) {
         stockVisible=stockVisible || (countdown && Field<int>(countdown,0x30)>=0 &&
             Field<int>(countdown,0x30)<=3);
     }
-    if (stock!=stockPackage || !IsVisible()) return;
+    HoldEngineFailure();
+    if (stock!=stockPackage) return;
+    if (engineFailure.Update(step,IsVisible())) {
+        auto simable=LocalPlayerSimable();
+        using RacerInfo=void*(__thiscall*)(void*,void*);
+        auto racer=simable ? Native<RacerInfo>(0x629670)(status,simable) : nullptr;
+        if (racer) {
+            Native<void(__thiscall*)(void*)>(0x643F80)(racer);
+            Native<void(__thiscall*)(void*)>(0x624F30)(status);
+            Native<void(__thiscall*)(void*,bool)>(0x64A6C0)(status,false);
+            failureCameraApplied=true;
+            originalRaceOverCamera();
+            ReleaseFinishedHud();
+            originalPostRace();
+        } else {
+            engineFailure={};
+        }
+        return;
+    }
+    if (!IsVisible()) return;
     bool totaled{};
     std::uintptr_t simable{};
     {
@@ -536,11 +630,15 @@ void __fastcall UpdateHook(void* hud,void*,void* player,float step) {
         totaled=gPlayerTotaled;
         if (gPlayerEngine) simable=reinterpret_cast<std::uintptr_t>(gBinding.simable);
     }
-    Drive(hud,player,ReadSnapshot(),totaled,simable);
+    auto snapshot=ReadSnapshot();
+    snapshot.blown=snapshot.blown || engineFailure.Active();
+    Drive(hud,player,snapshot,totaled,simable);
 }
 
 void __fastcall BeginRenderHook(void* renderer,void*,void* package) {
     originalBeginRender(renderer,package);
+    if (package==dragPackage && IsVisible() && Field<std::uint8_t>(renderer,4)!=0)
+        engineFailure.Rendered();
     if (ready && ((package==stockPackage && IsVisible()) ||
                   (package==dragPackage && !IsVisible()))) {
         Field<std::uint8_t>(renderer,4)=0;
@@ -549,6 +647,7 @@ void __fastcall BeginRenderHook(void* renderer,void*,void* package) {
 
 bool __fastcall PopHook(void* feng,void*,const char* name) {
     if (name && std::strcmp(name,StockPackage)==0) {
+        if (!engineFailure.Completed()) engineFailure={};
         attemptedRace=-1;
         if (pushed) {
             ResetPackage(feng);

@@ -27,6 +27,13 @@ using PointerMember=void*(__thiscall*)(void*);
 MemberFunction originalNotify{};
 VoidFunction originalFinished{};
 volatile LONG notifyCalls{},startCalls{};
+thread_local bool raceStarting{},raceBound{};
+struct RaceStartScope {
+    bool previousStarting=raceStarting;
+    bool previousBound=raceBound;
+    RaceStartScope() { raceStarting=true; raceBound=false; }
+    ~RaceStartScope() { raceStarting=previousStarting; raceBound=previousBound; }
+};
 template<class T> bool ReadValue(std::uintptr_t address,T& value) {
     SIZE_T bytes{};
     return address && ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),&value,sizeof(value),&bytes) && bytes==sizeof(value);
@@ -377,6 +384,7 @@ void __cdecl RestoreStartHook() {
 }
 
 void __cdecl RaceHook(void* instance) {
+    RaceStartScope scope;
     Store(dragIntroPending,0);
     if (!Load(active)) { originalRace(instance); return; }
     InterlockedIncrement(&startCalls);
