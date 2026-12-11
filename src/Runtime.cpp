@@ -6,6 +6,7 @@
 #include "RaceGate.h"
 #include "DragMechanics.h"
 #include "RaceFailure.h"
+#include "EngineSound.h"
 #include "LaneAssist.h"
 #include "NativeLane.h"
 #include "NativeSteering.h"
@@ -154,7 +155,12 @@ std::string HashFile(const std::filesystem::path& path) {
 }
 namespace engine_smoke {
 const void* Attribute(void*,unsigned,unsigned,const void*);
+const wchar_t* DiagnosticLabel();
+void BeginResults();
 }
+#include "ResultsWatch.h"
+namespace native_drag_hud { bool ProcessPendingResults(void*); }
+namespace result_input { void ArmRecovery();void CancelRecovery();void ServiceUiRender();void ServiceRaceUpdate(); }
 #include "QuickRaceMenu.h"
 #include "RaceLoading.h"
 
@@ -651,6 +657,8 @@ void RepairDragEngineForRoaming() {
 }
 #include "NativeDragHud.h"
 #include "EngineSmoke.h"
+#include "ResultsInputGuard.h"
+#include "MenuInputDiagnostic.h"
 
 bool ReadableMemory(const void* address, std::size_t bytes) {
     auto cursor = reinterpret_cast<std::uintptr_t>(address);
@@ -691,13 +699,13 @@ void CheckCode() {
     Require(nt->Signature == IMAGE_NT_SIGNATURE && nt->FileHeader.Machine == IMAGE_FILE_MACHINE_I386 &&
         nt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC,
         "Expected a 32-bit Carbon executable.");
-    for (const auto rva : {0x45E6B8u,0x6590E4u})
+    for (const auto rva : {0x45E6B8u,0x6590E4u,0x66B8C4u,0x699720u,0x697814u,0x697A78u})
         Require(rva<=nt->OptionalHeader.SizeOfImage &&
             sizeof(unsigned)<=nt->OptionalHeader.SizeOfImage-rva &&
             ReadableMemory(reinterpret_cast<const void*>(gBase+rva),sizeof(unsigned)),
             "A required Carbon data address is unavailable.");
     constexpr std::uintptr_t routines[]={
-        0x3BF160,0x20BA70,0x3015B0,0x1709C0,0x1708F0,0x639D0,0x3D5DF0,0x224F30,
+        0x172280,0x1EC010,0x278960,0x294A50,0x184128,0x184158,0x3BF190,0x209E80,0x300E10,0x3BF2A0,0x3BF160,0x20BA70,0x3015B0,0x1709C0,0x1708F0,0x639D0,0x3D5DF0,0x224F30,
         0x243F80,0x23C3C0,0x21C480,0x217A30,0x22EC60,0x23C490,0x247CB0,0xA2290,
         0xA81B0,0x63A80,0x1ADBF7,0x1ADFC1,0x1AE172,0x1AE5A4,0x45E5D0,0x172B90,
         0x3A9DC0,0x45E639,0x65930,0x246670,0x613E0,0x21C120,0x21BF80,0x21D750,
@@ -777,6 +785,12 @@ void InstallRuntime() {
             CreateRuntimeHook(rva,callback,destination);
         };
         try {
+            result_input::countScreens=reinterpret_cast<result_input::CountFunction>(gBase+result_input::CountScreensRva);
+            result_input::isEnabled=reinterpret_cast<result_input::EnabledFunction>(gBase+result_input::IsEnabledRva);
+            result_input::setEnabled=reinterpret_cast<result_input::SetEnabledFunction>(gBase+result_input::SetEnabledRva);
+            create(result_input::FrameRva,reinterpret_cast<LPVOID>(&result_input::FrameHook),result_input::originalFrame);
+            result_input::NFSCDragInputTailExit=reinterpret_cast<void*>(gBase+result_input::QueueExitRva);
+            create(result_input::QueueTailRva,reinterpret_cast<LPVOID>(&result_input::QueueTailHook),result_input::NFSCDragInputOriginalTail);
             create(RaceTypeRva,reinterpret_cast<LPVOID>(&RaceTypeHook),gOriginal);
             create(0x166070,reinterpret_cast<LPVOID>(&loading::MessageHook),loading::originalMessage);
             create(0x252080,reinterpret_cast<LPVOID>(&loading::MusicRequestHook),loading::originalMusicRequest);
@@ -794,7 +808,9 @@ void InstallRuntime() {
             create(0x23C490,reinterpret_cast<LPVOID>(&frontend::RaceRegionHook),frontend::originalRaceRegion);
             create(0x247C50,reinterpret_cast<LPVOID>(&frontend::CareerRaceUnlockedHook),frontend::originalCareerRaceUnlocked);
             create(0x1E6F70,reinterpret_cast<LPVOID>(&native_drag_hud::UpdateHook),native_drag_hud::originalUpdate);
+            create(0x3BF190,reinterpret_cast<LPVOID>(&engine_smoke::DestroyHook),engine_smoke::originalDestroy);
             create(0x3D5DF0,reinterpret_cast<LPVOID>(&engine_smoke::UpdateHook),engine_smoke::originalUpdate);
+            create(0x300E10,reinterpret_cast<LPVOID>(&engine_smoke::BasePacketHook),engine_smoke::originalBasePacket);
             create(0x3015B0,reinterpret_cast<LPVOID>(&engine_smoke::PacketHook),engine_smoke::originalPacket);
             create(0x15CFD0,reinterpret_cast<LPVOID>(&frontend::TextureLookupHook),frontend::originalTextureLookup);
             create(0x063A80,reinterpret_cast<LPVOID>(&frontend::TriggerAttributeHook),frontend::originalAttributeLookup);
@@ -862,6 +878,7 @@ DWORD WINAPI RuntimeThread(void*) {
     try {
         CheckCode();
         InstallRuntime();
+        menu_input_diagnostic::Run();
         return 0;
     } catch (const std::exception& error) {
         MessageBoxA(nullptr,error.what(),"NFSC_DragRace",MB_OK|MB_ICONWARNING|MB_TASKMODAL|MB_SETFOREGROUND);
@@ -871,6 +888,7 @@ DWORD WINAPI RuntimeThread(void*) {
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_DETACH) menu_input_diagnostic::stop=true;
     if (reason == DLL_PROCESS_ATTACH) {
         gModule = module; auto thread = CreateThread(nullptr,0,RuntimeThread,nullptr,0,nullptr); if (thread) CloseHandle(thread);
     }

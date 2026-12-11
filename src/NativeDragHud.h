@@ -36,7 +36,9 @@ ULONGLONG shiftUntil{};
 const wchar_t* shiftLabel{};
 drag::RaceFailure engineFailure;
 LONG failureLaunch{-1},failureGeneration{-1};
-bool failureCameraApplied{};
+bool failureCameraApplied{},pendingResults{},dispatchingResults{};
+LONG pendingResultsLaunch{-1},pendingResultsGeneration{-1};
+thread_local unsigned hudUpdateDepth{};
 int lastCountdown{-1};
 HudSide leftSide{},rightSide{};
 ULONGLONG nextAspectCheck{};
@@ -456,11 +458,19 @@ void Drive(void* hud,void* player,const Snapshot& snapshot,bool totaled,std::uin
         shiftUntil=GetTickCount64()+1900;
         if (animation) script(objects.shiftGroup,animation,true);
     }
-    const wchar_t* message=showFailure || snapshot.blown ? nullptr : totaled ? L"TOTALLED!" :
+    const auto smokeDiagnostic=engine_smoke::DiagnosticLabel();
+    const wchar_t* message=smokeDiagnostic ? smokeDiagnostic : showFailure || snapshot.blown ? nullptr : totaled ? L"TOTALLED!" :
         GetTickCount64()<shiftUntil ? shiftLabel : nullptr;
     visible(objects.shiftGroup,message!=nullptr);
     visible(objects.shiftMessage,message!=nullptr);
     visible(objects.shiftShadow,message!=nullptr);
+    static bool diagnosticWasVisible{};
+    if (smokeDiagnostic || diagnosticWasVisible) {
+        Native<void(__cdecl*)(void*,float)>(0x5708F0)(objects.shiftGroup,smokeDiagnostic ? 0.45f : 1.0f);
+        Native<void(__cdecl*)(void*,float)>(0x5709C0)(objects.shiftGroup,smokeDiagnostic ? 0.45f : 1.0f);
+        Native<Color>(0x570C90)(objects.shiftGroup,0xFFFFFFFF);
+    }
+    diagnosticWasVisible=smokeDiagnostic!=nullptr;
     if (message) {
         setString(objects.shiftMessage,message);
         setString(objects.shiftShadow,message);
@@ -517,11 +527,16 @@ bool HoldEngineFailure() {
         auto racer=simable ? Native<RacerInfo>(0x629670)(status,simable) : nullptr;
         blown=racer && Field<std::uint8_t>(racer,0x43)!=0;
     }
-    if (blown) engineFailure.Start();
+    if (blown) {
+        const bool starting=!engineFailure.Active() && !engineFailure.Completed();
+        engineFailure.Start();
+        if (starting) engine_sound::Play(gModule);
+    }
     return engineFailure.Active();
 }
 
 void ReleaseFinishedHud() {
+    engine_smoke::BeginResults();
     const auto launch=Load(loading::launchSerial);
     if (!pushed && confirmedLaunch!=launch) return;
     finishedLaunch=launch;
@@ -533,12 +548,14 @@ void ReleaseFinishedHud() {
 }
 
 void __cdecl PostRaceHook() {
+    if (pendingResults || dispatchingResults) return;
     if (HoldEngineFailure() || engineFailure.Completed()) return;
     ReleaseFinishedHud();
     originalPostRace();
 }
 
 void __cdecl RaceOverCameraHook() {
+    if (pendingResults || dispatchingResults) return;
     if (HoldEngineFailure()) return;
     if (engineFailure.Completed() && failureCameraApplied) return;
     ReleaseFinishedHud();
@@ -546,6 +563,8 @@ void __cdecl RaceOverCameraHook() {
 }
 
 void __fastcall SetRoamingHook(void* status,void*) {
+    pendingResults=false;
+    result_watch::Disarm();
     engineFailure={};
     const bool leavingCareerDrag=status && Field<int>(status,loading::RaceContextOffset)==loading::CareerContext &&
         loading::IsAuthoredDrag(Field<void*>(status,RaceParametersOffset));
@@ -561,7 +580,59 @@ bool IsVisible() {
         !Native<bool(__cdecl*)()>(0x4A62E0)();
 }
 
+bool ProcessPendingResults(void* object) {
+    if (!pendingResults || hudUpdateDepth || dispatchingResults) return false;
+    if (pendingResultsLaunch!=Load(loading::launchSerial) || pendingResultsGeneration!=Load(gLatchCount)) {
+        pendingResults=false;
+        result_watch::Disarm();
+        return false;
+    }
+    auto status=*reinterpret_cast<void**>(gBase+RaceStatusRva);
+    if (!status || status!=object) return false;
+    if (!loading::IsAuthoredDrag(Field<void*>(status,RaceParametersOffset)) || RaceFinished()) {
+        pendingResults=false;
+        result_watch::Disarm();
+        return false;
+    }
+    if (*reinterpret_cast<int*>(gBase+0x699BBC)!=6 || Native<bool(__cdecl*)()>(0x4A62E0)()) return false;
+    auto simable=LocalPlayerSimable();
+    using RacerInfo=void*(__thiscall*)(void*,void*);
+    auto racer=simable ? Native<RacerInfo>(0x629670)(status,simable) : nullptr;
+    pendingResults=false;
+    if (!racer) {
+        engineFailure={};
+        result_watch::Disarm();
+        return false;
+    }
+    struct DispatchScope {
+        DispatchScope() { dispatchingResults=true; }
+        ~DispatchScope() { dispatchingResults=false; }
+    } scope;
+    failureCameraApplied=true;
+    result_input::ArmRecovery();
+    result_watch::Mark(result_watch::Phase::SmokeCleanup);
+    engine_smoke::BeginResults();
+    result_watch::Mark(result_watch::Phase::RacerFailure);
+    Native<void(__thiscall*)(void*)>(0x643F80)(racer);
+    result_watch::Mark(result_watch::Phase::StopTimer);
+    Native<void(__thiscall*)(void*)>(0x624F30)(status);
+    result_watch::Mark(result_watch::Phase::StopRacing);
+    Native<void(__thiscall*)(void*,bool)>(0x64A6C0)(status,false);
+    result_watch::Mark(result_watch::Phase::HudRelease);
+    ReleaseFinishedHud();
+    result_watch::Mark(result_watch::Phase::Camera);
+    originalRaceOverCamera();
+    result_watch::Mark(result_watch::Phase::Results);
+    originalPostRace();
+    result_watch::Mark(result_watch::Phase::Returned);
+    return true;
+}
+
 void __fastcall UpdateHook(void* hud,void*,void* player,float step) {
+    struct HudScope {
+        HudScope() { ++hudUpdateDepth; }
+        ~HudScope() { --hudUpdateDepth; }
+    } scope;
     originalUpdate(hud,player,step);
     const auto name=Field<const char*>(hud,0x2C);
     if (RaceFinished() || !prepared || !name || std::strcmp(name,StockPackage)!=0 ||
@@ -606,20 +677,10 @@ void __fastcall UpdateHook(void* hud,void*,void* player,float step) {
     HoldEngineFailure();
     if (stock!=stockPackage) return;
     if (engineFailure.Update(step,IsVisible())) {
-        auto simable=LocalPlayerSimable();
-        using RacerInfo=void*(__thiscall*)(void*,void*);
-        auto racer=simable ? Native<RacerInfo>(0x629670)(status,simable) : nullptr;
-        if (racer) {
-            Native<void(__thiscall*)(void*)>(0x643F80)(racer);
-            Native<void(__thiscall*)(void*)>(0x624F30)(status);
-            Native<void(__thiscall*)(void*,bool)>(0x64A6C0)(status,false);
-            failureCameraApplied=true;
-            originalRaceOverCamera();
-            ReleaseFinishedHud();
-            originalPostRace();
-        } else {
-            engineFailure={};
-        }
+        pendingResults=true;
+        pendingResultsLaunch=launch;
+        pendingResultsGeneration=generation;
+        result_watch::Arm();
         return;
     }
     if (!IsVisible()) return;
@@ -637,6 +698,7 @@ void __fastcall UpdateHook(void* hud,void*,void* player,float step) {
 
 void __fastcall BeginRenderHook(void* renderer,void*,void* package) {
     originalBeginRender(renderer,package);
+    result_input::ServiceUiRender();
     if (package==dragPackage && IsVisible() && Field<std::uint8_t>(renderer,4)!=0)
         engineFailure.Rendered();
     if (ready && ((package==stockPackage && IsVisible()) ||

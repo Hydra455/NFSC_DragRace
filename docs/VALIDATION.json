@@ -1,10 +1,42 @@
 {
   "project": "NFSC_DragRace",
-  "windows_x86_cross_compile_link": "pass",
-  "core_test_programs_passed": 11,
-  "native_byte_guards_verified": 145,
-  "native_call_targets_verified": 9,
-  "live_game_without_extra_options": "pending",
+  "version": "V10 BlownEngineSound",
+  "windows_x86_cross_compile_link": "not run for V10",
   "visual_studio_2026_build": "pending",
-  "asi_sha256": "495b0c4bffde1ca2e95f42131825bf158f053c7d9eda974fa8fb8f89ea71f288"
+  "live_game_without_extra_options": "pending",
+  "asi_sha256": null,
+  "offline_tests": {
+    "EngineSoundTests.py": "pass",
+    "SmokeResultsTests.py": "pass",
+    "ResultsInputGuardAsmTests.py": "pass",
+    "CompatibilityTests.py": "pass",
+    "EnginePoolReferenceTests.py": "pass"
+  },
+  "sound": {
+    "embedded_variant": 3,
+    "resource_id": 201,
+    "native_cue": "aud_moment_strm/blownengine",
+    "native_stream_mask": 8,
+    "native_parameter_mask": 4,
+    "idx_selectors": [
+      3,
+      2
+    ],
+    "variant": 3,
+    "stream_index_zero_based": 134,
+    "big_offset": "0x0E00FA00",
+    "duration_seconds": 3.489251700680272,
+    "decoded_sha256": "c865e40004b4392ac53f53bd18ba24cd52d024839d78c90bb7529c174b611474"
+  },
+  "scope": "Embedded WAV resource, Windows asynchronous playback, one trigger at the existing local-player failure start. No new game hooks or changes to results, smoke cleanup, input handling, or executable validation.",
+  "previous_package_validation": {
+    "project": "NFSC_DragRace",
+    "windows_x86_cross_compile_link": "pass",
+    "core_test_programs_passed": 11,
+    "native_byte_guards_verified": 145,
+    "native_call_targets_verified": 9,
+    "live_game_without_extra_options": "pending",
+    "visual_studio_2026_build": "pending",
+    "asi_sha256": "495b0c4bffde1ca2e95f42131825bf158f053c7d9eda974fa8fb8f89ea71f288"
+  }
 }

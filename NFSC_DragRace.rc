@@ -1,0 +1,2 @@
+#include "src/Resource.h"
+IDR_DRAG_ENGINE_BLOW WAVE "assets\\EngineBlown.wav"

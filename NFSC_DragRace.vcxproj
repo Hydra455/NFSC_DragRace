@@ -18,12 +18,13 @@
       <PreprocessorDefinitions>WIN32;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RuntimeLibrary><RuntimeLibrary Condition="'$(Configuration)'=='Release'">MultiThreaded</RuntimeLibrary><DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
     </ClCompile>
-    <Link><SubSystem>Windows</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation><GenerateManifest>false</GenerateManifest><AdditionalDependencies>bcrypt.lib;user32.lib;gdi32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+    <Link><SubSystem>Windows</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation><GenerateManifest>false</GenerateManifest><AdditionalDependencies>bcrypt.lib;user32.lib;gdi32.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="src\Runtime.cpp"><LanguageStandard>stdcpp17</LanguageStandard></ClCompile>
     <ClCompile Include="third_party\minhook\src\buffer.c" /><ClCompile Include="third_party\minhook\src\hook.c" /><ClCompile Include="third_party\minhook\src\trampoline.c" /><ClCompile Include="third_party\minhook\src\hde\hde32.c" />
   </ItemGroup>
-  <ItemGroup><ClInclude Include="src\QuickRaceMenu.h" /><ClInclude Include="src\RaceLoading.h" /><ClInclude Include="src\NativeDragHud.h" /><ClInclude Include="src\RaceFailure.h" /><ClInclude Include="src\EngineSmoke.h" /><ClInclude Include="src\RaceGate.h" /><ClInclude Include="src\DragMechanics.h" /><ClInclude Include="src\LaneAssist.h" /><ClInclude Include="src\NativeLane.h" /><ClInclude Include="src\NativeSteering.h" /><ClInclude Include="third_party\minhook\include\MinHook.h" /></ItemGroup>
+  <ItemGroup><ResourceCompile Include="NFSC_DragRace.rc" /></ItemGroup>
+  <ItemGroup><ClInclude Include="src\EngineSound.h" /><ClInclude Include="src\Resource.h" /><ClInclude Include="src\QuickRaceMenu.h" /><ClInclude Include="src\RaceLoading.h" /><ClInclude Include="src\NativeDragHud.h" /><ClInclude Include="src\RaceFailure.h" /><ClInclude Include="src\ResultsWatch.h" /><ClInclude Include="src\ResultsInputGuard.h" /><ClInclude Include="src\MenuInputDiagnostic.h" /><ClInclude Include="src\EngineSmoke.h" /><ClInclude Include="src\RaceGate.h" /><ClInclude Include="src\DragMechanics.h" /><ClInclude Include="src\LaneAssist.h" /><ClInclude Include="src\NativeLane.h" /><ClInclude Include="src\NativeSteering.h" /><ClInclude Include="third_party\minhook\include\MinHook.h" /></ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

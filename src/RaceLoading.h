@@ -169,6 +169,9 @@ void __cdecl NisHook(void* instance,const char* scene,const char* type,int arg,c
 }
 void __fastcall StatusUpdateHook(void* object,void*,float elapsed) {
     originalStatusUpdate(object,elapsed);
+    const bool dispatched=native_drag_hud::ProcessPendingResults(object);
+    if (!dispatched) result_input::ServiceRaceUpdate();
+    if (dispatched) return;
     if (!musicFallbackPending || !Load(active) || Load(musicMessageSeen) ||
         GetTickCount()-musicRequestTime<MusicFallbackDelayMs)
         return;
@@ -187,6 +190,8 @@ void __fastcall StatusUpdateHook(void* object,void*,float elapsed) {
     MessageHook(construct(message.data()),nullptr,GameplayMessageTarget,0);
 }
 void BeginLaunch(unsigned hash,int raceContext) {
+    result_input::CancelRecovery();
+    result_watch::Disarm();
     musicFallbackPending=false;
     pendingMusicParameters=nullptr;
     Store(musicMessageSeen,0);
