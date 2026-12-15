@@ -6,12 +6,15 @@
 #include "RaceGate.h"
 #include "DragMechanics.h"
 #include "RaceFailure.h"
+#include "TurboGauge.h"
 #include "EngineSound.h"
 #include "LaneAssist.h"
 #include "NativeLane.h"
 #include "NativeSteering.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <mutex>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -98,6 +101,8 @@ float gPlayerRpm{}, gPlayerRedline{}, gPlayerSpeedKph{};
 int gPlayerGear{};
 unsigned gTickCount{}, gShiftSerial{};
 bool gNativeBlown{};
+float gPlayerInductionPsi{};
+int gPlayerInductionType{};
 struct PlayerBinding {
     void* vehicle{};
     void* simable{};
@@ -159,6 +164,7 @@ const wchar_t* DiagnosticLabel();
 void BeginResults();
 }
 #include "ResultsWatch.h"
+namespace custom_hud_compat { void Service(); }
 namespace native_drag_hud { bool ProcessPendingResults(void*); }
 namespace result_input { void ArmRecovery();void CancelRecovery();void ServiceUiRender();void ServiceRaceUpdate(); }
 #include "QuickRaceMenu.h"
@@ -187,6 +193,7 @@ __declspec(noinline) int __fastcall RaceTypeHook(void* parameters, void*) {
     gMechanics.Reset(); gLaneAssist.Reset(); gLaneRequests={}; gNativeLane={};
     gLane={}; gBinding={};
     gPlayerRpm=gPlayerRedline=gPlayerSpeedKph=0; gPlayerGear=0; gNativeBlown=false;
+    gPlayerInductionPsi=0; gPlayerInductionType=0;
     gTickCount=0;
     InterlockedIncrement(&gLatchCount);
     Store(gLatched,activate ? 1 : 0);
@@ -372,6 +379,11 @@ void __fastcall TickHook(void* engine, void*, float seconds) {
         auto vehicle = *reinterpret_cast<void**>(base + 0x40);
         gPlayerRpm = gRpm(base + 0x4C); gPlayerRedline = gRedline(base + 0x4C);
         gPlayerGear = *reinterpret_cast<int*>(base + 0x7C);
+        auto induction=base+0x58;
+        auto inductionTable=*reinterpret_cast<void***>(induction);
+        using InductionType=int(__thiscall*)(void*);
+        gPlayerInductionType=reinterpret_cast<InductionType>(inductionTable[1])(induction);
+        gPlayerInductionPsi=reinterpret_cast<FloatFunction>(inductionTable[3])(induction);
         if (!(gTickCount%4)) {
             drag::Vector3 velocity{};
             gVelocity(gBinding.simable,&velocity);
@@ -626,11 +638,14 @@ struct Snapshot {
     unsigned shiftSerial;
     drag::ShiftGrade grade;
     bool playerBound, blown;
+    float inductionPsi{};
+    int inductionType{};
 };
 Snapshot ReadSnapshot() {
     GateLock guard;
     return {gPlayerRpm,gPlayerRedline,gMechanics.heat,gPlayerSpeedKph,gPlayerGear,
-        gShiftSerial,gMechanics.grade,gPlayerEngine!=nullptr,gNativeBlown || gMechanics.blown};
+        gShiftSerial,gMechanics.grade,gPlayerEngine!=nullptr,gNativeBlown || gMechanics.blown,
+        gPlayerInductionPsi,gPlayerInductionType};
 }
 
 void RepairDragEngineForRoaming() {
@@ -763,6 +778,8 @@ void CreateRuntimeHook(std::uintptr_t rva,LPVOID callback,Function& destination)
     destination=reinterpret_cast<Function>(trampoline);
 }
 
+#include "CustomHudCompatibility.h"
+
 void EnableRuntimeHooks() {
     for (const auto target : gOwnedHooks) {
         const auto result=MH_EnableHook(target);
@@ -788,7 +805,7 @@ void InstallRuntime() {
             result_input::countScreens=reinterpret_cast<result_input::CountFunction>(gBase+result_input::CountScreensRva);
             result_input::isEnabled=reinterpret_cast<result_input::EnabledFunction>(gBase+result_input::IsEnabledRva);
             result_input::setEnabled=reinterpret_cast<result_input::SetEnabledFunction>(gBase+result_input::SetEnabledRva);
-            create(result_input::FrameRva,reinterpret_cast<LPVOID>(&result_input::FrameHook),result_input::originalFrame);
+            create(result_input::FrameRva,reinterpret_cast<LPVOID>(&custom_hud_compat::FrameHook),result_input::originalFrame);
             result_input::NFSCDragInputTailExit=reinterpret_cast<void*>(gBase+result_input::QueueExitRva);
             create(result_input::QueueTailRva,reinterpret_cast<LPVOID>(&result_input::QueueTailHook),result_input::NFSCDragInputOriginalTail);
             create(RaceTypeRva,reinterpret_cast<LPVOID>(&RaceTypeHook),gOriginal);

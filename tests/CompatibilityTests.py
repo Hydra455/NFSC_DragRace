@@ -3,7 +3,7 @@ import subprocess
 import tempfile
 root=Path(__file__).resolve().parents[1]
 runtime=(root/'src/Runtime.cpp').read_text();menu=(root/'src/QuickRaceMenu.h').read_text();loading=(root/'src/RaceLoading.h').read_text()
-check=runtime[runtime.index('bool ReadableMemory('):runtime.index('void InstallRuntime()')]
+check=runtime[runtime.index('bool ReadableMemory('):runtime.index('void InstallRuntime()')].replace('#include "CustomHudCompatibility.h"','')
 patch=menu[menu.index('bool ReplaceWord('):menu.index('\nvoid EnableDragMenu()')]
 scope=loading[loading.index('thread_local bool raceStarting'):loading.index('template<class T> bool ReadValue')]
 race=runtime[runtime.index('bool ActiveParameters('):runtime.index('bool ScopedPlayer(')]
@@ -50,7 +50,8 @@ struct GateLock{GateLock(){}~GateLock(){}};
 struct State{void Reset(){}};
 State gMechanics,gLaneAssist,gLaneRequests,gNativeLane,gLane,gBinding;
 void* gPlayerEngine{};void* gPlayerInput{};
-float gPlayerRpm{},gPlayerRedline{},gPlayerSpeedKph{};
+float gPlayerRpm{},gPlayerRedline{},gPlayerSpeedKph{},gPlayerInductionPsi{};
+int gPlayerInductionType{};
 int gPlayerGear{};bool gNativeBlown{};unsigned gTickCount{};
 LONG gLatched{},gTarget{},gLatchCount{};
 namespace drag{bool IsAuthoredDrag(int value,unsigned key){return value==2&&key!=0;}}

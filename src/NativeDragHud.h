@@ -170,6 +170,12 @@ struct Objects {
     void* engineHeat{};
     void* redline{};
     void* speedbreaker{};
+    void* turboGroup{};
+    void* turboNeedle{};
+    void* turboLines{};
+    void* turboRedLow{};
+    void* turboRedHigh{};
+    void* turboBacking{};
 } objects;
 
 HudSide FindSide(unsigned hash) {
@@ -241,6 +247,12 @@ bool Bind() {
     objects.engineHeat=Find(0x7996C8B1,12);
     objects.redline=Find(Hash("RPM_Redline"),12);
     objects.speedbreaker=Find(Hash("Speedbreaker_Meter_Multi_Image"),12);
+    objects.turboGroup=Find(Hash("TURBO_GROUP"),5);
+    objects.turboNeedle=Find(Hash("3rdperson_TurboDial"),1);
+    objects.turboLines=Find(0x19C99185,1);
+    objects.turboRedLow=Find(0x1A33CBB6,1);
+    objects.turboRedHigh=Find(0x1A33CBB5,1);
+    objects.turboBacking=Find(0x6D5FE871,1);
     const auto visible=Native<void(__cdecl*)(void*,bool)>(0x570460);
     visible(objects.shiftLight,false);
     visible(objects.heatPulse,false);
@@ -254,7 +266,9 @@ bool Bind() {
         objects.place && objects.fieldSize && objects.shiftLight && objects.shiftGroup &&
         objects.shiftMessage && objects.shiftShadow && objects.failureGroup && objects.failureText &&
         objects.failureShadow && objects.countdown && objects.countdownText &&
-        objects.countdownShadow && objects.nitrous && objects.engineHeat && objects.speedbreaker;
+        objects.countdownShadow && objects.nitrous && objects.engineHeat && objects.speedbreaker &&
+        objects.turboGroup && objects.turboNeedle && objects.turboLines && objects.turboRedLow &&
+        objects.turboRedHigh && objects.turboBacking;
 }
 
 void ResetPackage(void* feng) {
@@ -404,10 +418,23 @@ void Drive(void* hud,void* player,const Snapshot& snapshot,bool totaled,std::uin
     visible(objects.speedbreakerIcon,hasSpeedbreaker);
     if (objects.nitrousIcon)
         Native<Color>(0x570C90)(objects.nitrousIcon,0xFF40E8E9);
+    rotateMeter(objects.nitrous,nitrous,-48.0f,0.0f);
     if (objects.speedbreakerIcon)
         Native<Color>(0x570C90)(objects.speedbreakerIcon,0xFF40E8E9);
-    rotateMeter(objects.nitrous,nitrous,-48.0f,0.0f);
     rotateMeter(objects.speedbreaker,speedbreaker,-48.0f,0.0f);
+
+    const auto turbo=drag::TurboGauge::Read(snapshot.playerBound,snapshot.inductionType,
+        snapshot.blown,snapshot.inductionPsi);
+    for (auto object : {objects.turboGroup,objects.turboLines,objects.turboBacking,
+                       objects.turboRedLow,objects.turboRedHigh,objects.turboNeedle})
+        visible(object,turbo.visible);
+    if (turbo.visible) {
+        Native<Color>(0x570C90)(objects.turboLines,0xFF40E8E9);
+        Native<Color>(0x570C90)(objects.turboNeedle,0xFF40E8E9);
+        Native<Color>(0x570C90)(objects.turboRedLow,0xFFF55439);
+        Native<Color>(0x570C90)(objects.turboRedHigh,0xFFF55439);
+        Native<Rotate>(0x5705A0)(objects.turboNeedle,turbo.angle);
+    }
 
     const auto index=Field<int>(hud,0x34);
     if (index>=0 && index<2) {
@@ -629,6 +656,7 @@ bool ProcessPendingResults(void* object) {
 }
 
 void __fastcall UpdateHook(void* hud,void*,void* player,float step) {
+    custom_hud_compat::Service();
     struct HudScope {
         HudScope() { ++hudUpdateDepth; }
         ~HudScope() { --hudUpdateDepth; }
@@ -697,6 +725,7 @@ void __fastcall UpdateHook(void* hud,void*,void* player,float step) {
 }
 
 void __fastcall BeginRenderHook(void* renderer,void*,void* package) {
+    custom_hud_compat::Service();
     originalBeginRender(renderer,package);
     result_input::ServiceUiRender();
     if (package==dragPackage && IsVisible() && Field<std::uint8_t>(renderer,4)!=0)
