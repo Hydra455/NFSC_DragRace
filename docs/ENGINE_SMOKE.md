@@ -1,3 +1,7 @@
+> Release cleanup: F10 smoke overlay and F11 / Ctrl+Shift+I menu input
+> diagnostics described below are historical and have been removed.
+> The smoke effects and input recovery services remain active.
+
 # Engine-blow smoke V9
 
 The user's V2 screenshots show a resolved effect key C9FBD50F, FX1, nonzero blown packet/render counts, and NO ENGINE ANCHOR with A0/E0/C0. This establishes that the patch reaches the blown render path and resolves an effect link, while no engine emitter node reaches the native particle update. It does not establish that particle creation or rendering works.

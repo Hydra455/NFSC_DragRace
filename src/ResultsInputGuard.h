@@ -22,13 +22,12 @@ CountFunction countScreens{};
 EnabledFunction isEnabled{};
 SetEnabledFunction setEnabled{};
 std::atomic<bool> recoveryPending{};
-std::atomic<unsigned> repairs{},frameServices{},renderServices{},raceServices{},recoveryEpoch{};
-std::atomic<int> lastScreenCount{-1};
+std::atomic<unsigned> recoveryEpoch{};
 thread_local unsigned ownerEpoch{};
 
 bool OwnsRecovery() { return ownerEpoch && ownerEpoch==recoveryEpoch.load(); }
 
-void ArmRecovery() { ownerEpoch=++recoveryEpoch;lastScreenCount=-1;recoveryPending=true; }
+void ArmRecovery() { ownerEpoch=++recoveryEpoch;recoveryPending=true; }
 void CancelRecovery() { recoveryPending=false;++recoveryEpoch; }
 
 void* InputObject() {
@@ -43,17 +42,14 @@ void RecoverMenuInput(void* feng) {
     auto core=*static_cast<void* const*>(feng);
     if (!input || !core) return;
     const int screens=countScreens(core,100);
-    lastScreenCount=screens;
     if (screens<=0 || InputObject()!=input) return;
     recoveryPending=false;
     if (!isEnabled(input)) {
         setEnabled(input,true);
-        ++repairs;
     }
 }
 
 void FrameHookService(void* feng) {
-    ++frameServices;
     RecoverMenuInput(feng);
 }
 
@@ -63,13 +59,11 @@ void __fastcall FrameHook(void* feng,void*) {
 }
 
 void ServiceUiRender() {
-    ++renderServices;
     if (recoveryPending.load() && OwnsRecovery())
         RecoverMenuInput(*reinterpret_cast<void* const*>(gBase+FengRva));
 }
 
 void ServiceRaceUpdate() {
-    ++raceServices;
     if (recoveryPending.load() && OwnsRecovery())
         RecoverMenuInput(*reinterpret_cast<void* const*>(gBase+FengRva));
 }

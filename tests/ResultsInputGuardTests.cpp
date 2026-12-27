@@ -65,7 +65,7 @@ int main() {
     assert(result_input::recoveryPending.load() && enableCalls==0);
     screenCount=1;
     result_input::FrameHook(feng.data(),nullptr);
-    assert(!result_input::recoveryPending.load() && enabled && enableCalls==1 && result_input::repairs.load()==1);
+    assert(!result_input::recoveryPending.load() && enabled && enableCalls==1);
     enabled=false;
     result_input::FrameHook(feng.data(),nullptr);
     assert(!enabled && enableCalls==1);

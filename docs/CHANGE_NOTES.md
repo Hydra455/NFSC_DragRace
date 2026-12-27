@@ -1,3 +1,10 @@
+## Release cleanup: F10 and F11 diagnostics removed
+
+Removes the F10 smoke overlay, F11 menu input dialog, Ctrl+Shift+I shortcut,
+diagnostic-only counters and polling loop. The startup worker returns after
+hook installation. Engine smoke, input recovery, sound, race results and
+normal HUD messages remain active.
+
 ## NFSC_DragRace
 
 Renames the solution, project, and plugin. Removes file-based diagnostics

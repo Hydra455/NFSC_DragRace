@@ -485,19 +485,11 @@ void Drive(void* hud,void* player,const Snapshot& snapshot,bool totaled,std::uin
         shiftUntil=GetTickCount64()+1900;
         if (animation) script(objects.shiftGroup,animation,true);
     }
-    const auto smokeDiagnostic=engine_smoke::DiagnosticLabel();
-    const wchar_t* message=smokeDiagnostic ? smokeDiagnostic : showFailure || snapshot.blown ? nullptr : totaled ? L"TOTALLED!" :
+    const wchar_t* message=showFailure || snapshot.blown ? nullptr : totaled ? L"TOTALLED!" :
         GetTickCount64()<shiftUntil ? shiftLabel : nullptr;
     visible(objects.shiftGroup,message!=nullptr);
     visible(objects.shiftMessage,message!=nullptr);
     visible(objects.shiftShadow,message!=nullptr);
-    static bool diagnosticWasVisible{};
-    if (smokeDiagnostic || diagnosticWasVisible) {
-        Native<void(__cdecl*)(void*,float)>(0x5708F0)(objects.shiftGroup,smokeDiagnostic ? 0.45f : 1.0f);
-        Native<void(__cdecl*)(void*,float)>(0x5709C0)(objects.shiftGroup,smokeDiagnostic ? 0.45f : 1.0f);
-        Native<Color>(0x570C90)(objects.shiftGroup,0xFFFFFFFF);
-    }
-    diagnosticWasVisible=smokeDiagnostic!=nullptr;
     if (message) {
         setString(objects.shiftMessage,message);
         setString(objects.shiftShadow,message);

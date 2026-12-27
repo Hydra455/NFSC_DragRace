@@ -160,7 +160,6 @@ std::string HashFile(const std::filesystem::path& path) {
 }
 namespace engine_smoke {
 const void* Attribute(void*,unsigned,unsigned,const void*);
-const wchar_t* DiagnosticLabel();
 void BeginResults();
 }
 #include "ResultsWatch.h"
@@ -673,7 +672,6 @@ void RepairDragEngineForRoaming() {
 #include "NativeDragHud.h"
 #include "EngineSmoke.h"
 #include "ResultsInputGuard.h"
-#include "MenuInputDiagnostic.h"
 
 bool ReadableMemory(const void* address, std::size_t bytes) {
     auto cursor = reinterpret_cast<std::uintptr_t>(address);
@@ -714,7 +712,7 @@ void CheckCode() {
     Require(nt->Signature == IMAGE_NT_SIGNATURE && nt->FileHeader.Machine == IMAGE_FILE_MACHINE_I386 &&
         nt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC,
         "Expected a 32-bit Carbon executable.");
-    for (const auto rva : {0x45E6B8u,0x6590E4u,0x66B8C4u,0x699720u,0x697814u,0x697A78u})
+    for (const auto rva : {0x45E6B8u,0x6590E4u,0x699720u,0x697814u,0x697A78u})
         Require(rva<=nt->OptionalHeader.SizeOfImage &&
             sizeof(unsigned)<=nt->OptionalHeader.SizeOfImage-rva &&
             ReadableMemory(reinterpret_cast<const void*>(gBase+rva),sizeof(unsigned)),
@@ -895,7 +893,6 @@ DWORD WINAPI RuntimeThread(void*) {
     try {
         CheckCode();
         InstallRuntime();
-        menu_input_diagnostic::Run();
         return 0;
     } catch (const std::exception& error) {
         MessageBoxA(nullptr,error.what(),"NFSC_DragRace",MB_OK|MB_ICONWARNING|MB_TASKMODAL|MB_SETFOREGROUND);
@@ -905,7 +902,6 @@ DWORD WINAPI RuntimeThread(void*) {
 }
 
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
-    if (reason == DLL_PROCESS_DETACH) menu_input_diagnostic::stop=true;
     if (reason == DLL_PROCESS_ATTACH) {
         gModule = module; auto thread = CreateThread(nullptr,0,RuntimeThread,nullptr,0,nullptr); if (thread) CloseHandle(thread);
     }
